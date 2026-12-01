@@ -66,14 +66,15 @@ function Home({ products, sales, go, reload, toast }) {
     <div>
       {admin && <Monthly sales={sales} reload={reload} toast={toast} />}
       <div className="stats">
-        <div className="stat"><span>قيمة المخزون المتبقي</span><b><CountUp value={s.stock} /></b></div>
+        {!admin && <div className="stat"><span>عدد الأصناف</span><b><CountUp value={products.length} /></b></div>}
+        {admin && <div className="stat"><span>قيمة المخزون المتبقي</span><b><CountUp value={s.stock} /></b></div>}
         {admin && <div className="stat"><span>إجمالي المبيعات بعد الفائدة</span><b><CountUp value={s.total} /></b></div>}
         {admin && <div className="stat gold"><span>الربح المتوقع</span><b><CountUp value={s.profit} /></b></div>}
         {!admin && <div className="stat"><span>القطع المتاحة في المخزون</span><b><CountUp value={products.reduce((a, p) => a + p.quantity - p.sold, 0)} /></b></div>}
-        <div className="stat"><span>عدد الاستمارات</span><b><CountUp value={s.forms} /></b></div>
+        {admin && <div className="stat"><span>عدد الاستمارات</span><b><CountUp value={s.forms} /></b></div>}
       </div>
       <div className="two">
-        <section className="panel">
+        {admin && <section className="panel">
           <div className="panel-head"><h3>آخر البيعات</h3><button className="link" onClick={() => go('sales')}>عرض الكل</button></div>
           {recent.length === 0 && <p className="muted">لا توجد مبيعات بعد. سجّل أول بيع من تبويب المبيعات.</p>}
           {recent.map((x) => (
@@ -82,7 +83,7 @@ function Home({ products, sales, go, reload, toast }) {
               {admin && <div className="num gold-t">{fmt(x.monthly)} <small>/ شهر</small></div>}
             </div>
           ))}
-        </section>
+        </section>}
         <section className="panel">
           <div className="panel-head"><h3>أصناف نفدت</h3><button className="link" onClick={() => go('products')}>المخزون</button></div>
           {out.length === 0 && <p className="muted">كل الأصناف متوفرة.</p>}
@@ -110,8 +111,9 @@ export default function App() {
     setTimeout(() => setToastState((t) => (t && t.id === id ? null : t)), 3200);
   }, []);
 
-  const reload = useCallback(async () => {
-    const [p, s, v] = await Promise.all([api('/products'), api('/sales'), api('/suppliers')]);
+  // المستخدم العادي بيحمّل المخزون بس
+  const reload = useCallback(async (isAdmin = true) => {
+    const [p, s, v] = await Promise.all([api('/products'), isAdmin ? api('/sales') : [], isAdmin ? api('/suppliers') : []]);
     setProducts(p);
     setSales(s);
     setSuppliers(v);
@@ -121,10 +123,13 @@ export default function App() {
   const enter = useCallback(async () => {
     setView('checking');
     setSales([]);
+    setProducts([]);
+    setSuppliers([]);
+    setTab('home');
     try {
       const me = await api('/me');
       setAdmin(me.admin);
-      await reload();
+      await reload(me.admin);
     } catch (e) {
       setAdmin(false);
       if (!getToken()) toast$(e.message, true);
@@ -161,14 +166,14 @@ export default function App() {
           <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
             {tab === 'home' && <Home products={products} sales={sales} go={setTab} reload={reload} toast={toast$} />}
             {tab === 'products' && <Products products={products} suppliers={suppliers} reload={reload} toast={toast$} />}
-            {tab === 'suppliers' && <Suppliers suppliers={suppliers} products={products} reload={reload} toast={toast$} />}
-            {tab === 'ledger' && <Ledger products={products} sales={sales} suppliers={suppliers} />}
-            {tab === 'sales' && <Sales products={products} sales={sales} reload={reload} toast={toast$} />}
+            {admin && tab === 'suppliers' && <Suppliers suppliers={suppliers} products={products} reload={reload} toast={toast$} />}
+            {admin && tab === 'ledger' && <Ledger products={products} sales={sales} suppliers={suppliers} />}
+            {admin && tab === 'sales' && <Sales products={products} sales={sales} reload={reload} toast={toast$} />}
           </motion.div>
         </AnimatePresence>
       </main>
       <nav className="tabs" aria-label="التنقل">
-        {TABS.map((t) => (
+        {TABS.filter((t) => admin || t.id === 'home' || t.id === 'products').map((t) => (
           <button key={t.id} className={tab === t.id ? 'on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
             {tab === t.id && <motion.span layoutId="pill" className="pill" transition={{ type: 'spring', stiffness: 400, damping: 32 }} />}
             <span className="lbl">{icon(t.d)}{t.label}</span>

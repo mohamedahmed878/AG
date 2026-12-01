@@ -75,7 +75,7 @@ function calc(unit, qty, diff, rate, months) {
 
 /* ---------- الصلاحيات ----------
    الأدمن (بكلمة السر APP_PASSWORD): كل الصلاحيات.
-   المستخدم العادي (من غير كلمة سر): قراءة فقط، ومن غير أي أرقام تكشف الأرباح. */
+   المستخدم العادي (من غير كلمة سر): يشوف المخزون بالكميات بس، من غير أي فلوس أو أقساط أو بيانات أشخاص. */
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 const sign = (exp) => crypto
   .createHmac('sha256', `${process.env.JWT_SECRET || ''}:${process.env.APP_PASSWORD}`)
@@ -90,8 +90,9 @@ const validToken = (t) => {
   const [exp, sig] = String(t).split('.');
   return Number(exp) > Date.now() && safeEqual(sig, sign(exp));
 };
-// البيانات المسموح للمستخدم العادي يشوفها من المبيعات
-const GUEST_SALE_FIELDS = 'product productName qty months soldAt formNumber customerName receivedAt supplierName';
+// الحقول الوحيدة اللي المستخدم العادي يشوفها
+const GUEST_PRODUCT_FIELDS = 'name quantity sold receivedAt';
+const adminOnly = (req, res, next) => (req.admin ? next() : res.status(403).json({ error: 'الصلاحية للأدمن فقط' }));
 
 const r = express.Router();
 
@@ -111,6 +112,9 @@ r.use((req, res, next) => {
 });
 
 r.get('/me', (req, res) => res.json({ admin: req.admin }));
+
+// الموردين والمبيعات والأقساط للأدمن فقط
+r.use(['/suppliers', '/sales'], adminOnly);
 
 r.use(async (req, res, next) => {
   try { await connect(); next(); }
@@ -146,7 +150,9 @@ r.delete('/suppliers/:id', h(async (req, res) => {
 
 /* ---------- الأصناف ---------- */
 r.get('/products', h(async (req, res) => {
-  res.json(await Product.find().sort({ createdAt: -1 }).lean());
+  const query = Product.find().sort({ createdAt: -1 });
+  if (!req.admin) query.select(GUEST_PRODUCT_FIELDS);
+  res.json(await query.lean());
 }));
 
 function readProduct(b) {
@@ -184,9 +190,7 @@ r.delete('/products/:id', h(async (req, res) => {
 
 /* ---------- المبيعات / الأقساط ---------- */
 r.get('/sales', h(async (req, res) => {
-  const query = Sale.find().sort({ soldAt: -1, createdAt: -1 });
-  if (!req.admin) query.select(GUEST_SALE_FIELDS);
-  res.json(await query.lean());
+  res.json(await Sale.find().sort({ soldAt: -1, createdAt: -1 }).lean());
 }));
 
 r.post('/sales', h(async (req, res) => {

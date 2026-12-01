@@ -57,7 +57,7 @@ export default function Products({ products, suppliers, reload, toast }) {
     <section>
       <div className="bar">
         <h2>المخزون</h2>
-        <input className="search" placeholder="ابحث بالصنف أو المورد أو المستلم" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="search" placeholder={admin ? 'ابحث بالصنف أو المورد أو المستلم' : 'ابحث باسم الصنف'} value={q} onChange={(e) => setQ(e.target.value)} />
         {admin && <button className="btn primary" onClick={() => show()}>+ إضافة صنف</button>}
       </div>
 
@@ -68,7 +68,7 @@ export default function Products({ products, suppliers, reload, toast }) {
           <table>
             <thead>
               <tr>
-                <th>الصنف</th><th>المورد</th><th>العدد</th><th>المستلم</th><th>سعر القطعة</th><th>الإجمالي</th>
+                <th>الصنف</th>{admin && <th>المورد</th>}<th>العدد</th>{admin && <><th>المستلم</th><th>سعر القطعة</th><th>الإجمالي</th></>}
                 <th>المباع</th><th>الباقي</th><th>تاريخ الاستلام</th>{admin && <th></th>}
               </tr>
             </thead>
@@ -79,11 +79,11 @@ export default function Products({ products, suppliers, reload, toast }) {
                   return (
                     <motion.tr key={p._id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                       <td><b>{p.name}</b></td>
-                      <td>{supName(p.supplier) || '—'}</td>
+                      {admin && <td>{supName(p.supplier) || '—'}</td>}
                       <td className="num">{fmt(p.quantity)}</td>
-                      <td>{p.receiver || '—'}</td>
+                      {admin && <><td>{p.receiver || '—'}</td>
                       <td className="num">{fmt(p.unitPrice)}</td>
-                      <td className="num">{fmt(p.quantity * p.unitPrice)}</td>
+                      <td className="num">{fmt(p.quantity * p.unitPrice)}</td></>}
                       <td className="num">{fmt(p.sold)}</td>
                       <td><span className={'badge ' + (left <= 0 ? 'out' : left <= p.quantity * 0.2 ? 'low' : 'ok')}>{left <= 0 ? 'نفد' : fmt(left)}</span></td>
                       <td>{fmtDate(p.receivedAt)}</td>
