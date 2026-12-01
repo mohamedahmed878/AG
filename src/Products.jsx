@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from './api.js';
-import { Modal, Field, Empty, fmt, fmtDate, today } from './ui.jsx';
+import { Modal, Field, Empty, fmt, fmtDate, today, useAdmin } from './ui.jsx';
 
 const blank = () => ({ name: '', quantity: '', receiver: '', unitPrice: '', receivedAt: today(), supplier: '' });
 
 export default function Products({ products, suppliers, reload, toast }) {
   const supName = (id) => suppliers.find((s) => s._id === id)?.name || '';
+  const admin = useAdmin();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [editId, setEditId] = useState(null);
@@ -57,18 +58,18 @@ export default function Products({ products, suppliers, reload, toast }) {
       <div className="bar">
         <h2>المخزون</h2>
         <input className="search" placeholder="ابحث بالصنف أو المورد أو المستلم" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="btn primary" onClick={() => show()}>+ إضافة صنف</button>
+        {admin && <button className="btn primary" onClick={() => show()}>+ إضافة صنف</button>}
       </div>
 
       {products.length === 0 ? (
-        <Empty text="لم تُضف أي أصناف بعد." action="إضافة أول صنف" onAction={() => show()} />
+        <Empty text="لم تُضف أي أصناف بعد." action={admin ? 'إضافة أول صنف' : undefined} onAction={() => show()} />
       ) : (
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>الصنف</th><th>المورد</th><th>العدد</th><th>المستلم</th><th>سعر القطعة</th><th>الإجمالي</th>
-                <th>المباع</th><th>الباقي</th><th>تاريخ الاستلام</th><th></th>
+                <th>المباع</th><th>الباقي</th><th>تاريخ الاستلام</th>{admin && <th></th>}
               </tr>
             </thead>
             <tbody>
@@ -86,10 +87,12 @@ export default function Products({ products, suppliers, reload, toast }) {
                       <td className="num">{fmt(p.sold)}</td>
                       <td><span className={'badge ' + (left <= 0 ? 'out' : left <= p.quantity * 0.2 ? 'low' : 'ok')}>{left <= 0 ? 'نفد' : fmt(left)}</span></td>
                       <td>{fmtDate(p.receivedAt)}</td>
-                      <td className="actions">
-                        <button className="link" onClick={() => show(p)}>تعديل</button>
-                        <button className="link danger" onClick={() => del(p)}>حذف</button>
-                      </td>
+                      {admin && (
+                        <td className="actions">
+                          <button className="link" onClick={() => show(p)}>تعديل</button>
+                          <button className="link danger" onClick={() => del(p)}>حذف</button>
+                        </td>
+                      )}
                     </motion.tr>
                   );
                 })}

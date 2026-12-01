@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { answer, HELP } from './assistant.js';
+import { answer, HELP, GUEST_HELP } from './assistant.js';
 import { today } from './ui.jsx';
 
 const QUICK = ['مين متأخر؟', 'أقساط الشهر ده', 'المخزون', 'الأرباح'];
@@ -7,7 +7,7 @@ const QUICK = ['مين متأخر؟', 'أقساط الشهر ده', 'المخز�
 export default function Assistant(data) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
-  const [msgs, setMsgs] = useState([{ bot: true, text: 'أهلاً 👋\n' + HELP }]);
+  const [msgs, setMsgs] = useState([{ bot: true, text: 'أهلاً 👋\n' + (data.admin ? HELP : GUEST_HELP) }]);
   const end = useRef(null);
 
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [msgs, open]);
@@ -23,7 +23,7 @@ export default function Assistant(data) {
   return (
     <div className="chat" role="dialog" aria-label="المساعد">
       <div className="chat-head">
-        <b>مساعد AG</b>
+        <b>المساعد</b>
         <button className="icon-btn" onClick={() => setOpen(false)} aria-label="إغلاق">✕</button>
       </div>
       <div className="chat-body" aria-live="polite">
@@ -31,7 +31,7 @@ export default function Assistant(data) {
         <div ref={end} />
       </div>
       <div className="chat-quick">
-        {QUICK.map((q) => <button key={q} onClick={() => ask(q)}>{q}</button>)}
+        {(data.admin ? QUICK : ['المخزون', 'الأصناف اللي خلصت']).map((q) => <button key={q} onClick={() => ask(q)}>{q}</button>)}
       </div>
       <form className="chat-form" onSubmit={(e) => { e.preventDefault(); ask(text); }}>
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="اكتب سؤالك" aria-label="سؤالك" />

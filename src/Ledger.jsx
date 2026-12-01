@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Empty, fmt, fmtDate } from './ui.jsx';
+import { Empty, fmt, fmtDate, useAdmin } from './ui.jsx';
 
 // سجل الحركة: كل استلام وكل بيع مرتبين بالتاريخ
 export default function Ledger({ products, sales, suppliers }) {
+  const admin = useAdmin();
   const [q, setQ] = useState('');
   const rows = [
     ...products.map((p) => ({
@@ -31,7 +32,7 @@ export default function Ledger({ products, sales, suppliers }) {
             <thead>
               <tr>
                 <th>التاريخ</th><th>الحركة</th><th>رقم الاستمارة</th><th>الصنف</th>
-                <th>العدد</th><th>المورد / العميل</th><th>المستلم</th><th>المبلغ</th>
+                <th>العدد</th><th>المورد / العميل</th><th>المستلم</th>{admin && <th>المبلغ</th>}
               </tr>
             </thead>
             <tbody>
@@ -44,7 +45,7 @@ export default function Ledger({ products, sales, suppliers }) {
                   <td className="num">{fmt(x.qty)}</td>
                   <td>{x.party || '—'}</td>
                   <td>{x.receiver || '—'}</td>
-                  <td className="num">{fmt(x.amount)}</td>
+                  {admin && <td className="num">{fmt(x.amount)}</td>}
                 </tr>
               ))}
             </tbody>

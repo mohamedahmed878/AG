@@ -73,26 +73,44 @@ function calc(unit, qty, diff, rate, months) {
   return { totalAfterDiff, totalAfterInterest, monthly: r2(totalAfterInterest / months) };
 }
 
-const secret = () => process.env.JWT_SECRET || process.env.APP_PASSWORD || '';
-const makeToken = () => crypto.createHmac('sha256', secret()).update('installments-ok').digest('hex');
+/* ---------- الصلاحيات ----------
+   الأدمن (بكلمة السر APP_PASSWORD): كل الصلاحيات.
+   المستخدم العادي (من غير كلمة سر): قراءة فقط، ومن غير أي أرقام تكشف الأرباح. */
+const WEEK = 7 * 24 * 60 * 60 * 1000;
+const sign = (exp) => crypto
+  .createHmac('sha256', `${process.env.JWT_SECRET || ''}:${process.env.APP_PASSWORD}`)
+  .update(`admin:${exp}`).digest('hex');
+const safeEqual = (a, b) => {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+const makeToken = () => { const exp = Date.now() + WEEK; return `${exp}.${sign(exp)}`; };
+const validToken = (t) => {
+  if (!process.env.APP_PASSWORD) return false;
+  const [exp, sig] = String(t).split('.');
+  return Number(exp) > Date.now() && safeEqual(sig, sign(exp));
+};
+// البيانات المسموح للمستخدم العادي يشوفها من المبيعات
+const GUEST_SALE_FIELDS = 'product productName qty months soldAt formNumber customerName receivedAt supplierName';
 
 const r = express.Router();
 
-r.get('/config', (req, res) => res.json({ protected: !!process.env.APP_PASSWORD }));
-
 r.post('/login', h(async (req, res) => {
-  if (!process.env.APP_PASSWORD) return res.json({ token: 'open' });
-  if (req.body?.password !== process.env.APP_PASSWORD) throw httpErr(401, 'كلمة السر غير صحيحة');
+  if (!process.env.APP_PASSWORD) throw httpErr(503, 'كلمة سر الأدمن (APP_PASSWORD) غير مضبوطة');
+  if (!safeEqual(req.body?.password || '', process.env.APP_PASSWORD)) throw httpErr(401, 'كلمة السر غير صحيحة');
   res.json({ token: makeToken() });
 }));
 
-// حماية باقي المسارات
 r.use((req, res, next) => {
-  if (!process.env.APP_PASSWORD) return next();
-  const t = (req.headers.authorization || '').replace('Bearer ', '');
-  if (t && t === makeToken()) return next();
-  res.status(401).json({ error: 'سجّل الدخول أولاً' });
+  const t = (req.headers.authorization || '').replace('Bearer', '').trim();
+  req.admin = !!t && validToken(t);
+  if (t && !req.admin) return res.status(401).json({ error: 'انتهت الجلسة، سجّل الدخول من جديد' });
+  // أي إضافة أو تعديل أو حذف للأدمن فقط
+  if (req.method !== 'GET' && !req.admin) return res.status(403).json({ error: 'الصلاحية للأدمن فقط' });
+  next();
 });
+
+r.get('/me', (req, res) => res.json({ admin: req.admin }));
 
 r.use(async (req, res, next) => {
   try { await connect(); next(); }
@@ -166,7 +184,9 @@ r.delete('/products/:id', h(async (req, res) => {
 
 /* ---------- المبيعات / الأقساط ---------- */
 r.get('/sales', h(async (req, res) => {
-  res.json(await Sale.find().sort({ soldAt: -1, createdAt: -1 }).lean());
+  const query = Sale.find().sort({ soldAt: -1, createdAt: -1 });
+  if (!req.admin) query.select(GUEST_SALE_FIELDS);
+  res.json(await query.lean());
 }));
 
 r.post('/sales', h(async (req, res) => {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api } from './api.js';
-import { Modal, Field, Empty, fmt, fmtDate, today } from './ui.jsx';
+import { Modal, Field, Empty, fmt, fmtDate, today, useAdmin } from './ui.jsx';
 
 const MONTHS = [12, 15, 18, 24];
 const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -15,6 +15,7 @@ const blank = (sales) => {
 };
 
 export default function Sales({ products, sales, reload, toast }) {
+  const admin = useAdmin();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(blank(sales));
@@ -71,7 +72,7 @@ export default function Sales({ products, sales, reload, toast }) {
       <div className="bar">
         <h2>المبيعات والأقساط</h2>
         <input className="search" placeholder="ابحث بالعميل أو الصنف أو رقم الاستمارة" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="btn primary" onClick={() => { setForm(blank(sales)); setOpen(true); }} disabled={products.length === 0}>+ بيع جديد</button>
+        {admin && <button className="btn primary" onClick={() => { setForm(blank(sales)); setOpen(true); }} disabled={products.length === 0}>+ بيع جديد</button>}
       </div>
 
       {sales.length === 0 ? (
@@ -81,9 +82,9 @@ export default function Sales({ products, sales, reload, toast }) {
           <table>
             <thead>
               <tr>
-                <th>رقم الاستمارة</th><th>العميل</th><th>الصنف</th><th>العدد</th><th>سعر القطعة</th>
-                <th>فرق السعر</th><th>بعد الفرق</th><th>المدة</th><th>الفائدة</th>
-                <th>بعد الفائدة</th><th>القسط الشهري</th><th>المورد</th><th>تاريخ الاستلام</th><th>تاريخ البيع</th><th></th>
+                <th>رقم الاستمارة</th><th>العميل</th><th>الصنف</th><th>العدد</th>{admin && <><th>سعر القطعة</th>
+                <th>فرق السعر</th><th>بعد الفرق</th></>}<th>المدة</th>{admin && <><th>الفائدة</th>
+                <th>بعد الفائدة</th><th>القسط الشهري</th></>}<th>المورد</th><th>تاريخ الاستلام</th><th>تاريخ البيع</th>{admin && <th></th>}
               </tr>
             </thead>
             <tbody>
@@ -94,17 +95,17 @@ export default function Sales({ products, sales, reload, toast }) {
                     <td><b>{s.customerName}</b></td>
                     <td>{s.productName}</td>
                     <td className="num">{fmt(s.qty)}</td>
-                    <td className="num">{fmt(s.unitPrice)}</td>
+                    {admin && <><td className="num">{fmt(s.unitPrice)}</td>
                     <td className="num">{fmt(s.priceDiff)}</td>
-                    <td className="num">{fmt(s.totalAfterDiff)}</td>
+                    <td className="num">{fmt(s.totalAfterDiff)}</td></>}
                     <td className="num">{fmt(s.months)} شهر</td>
-                    <td className="num">{fmt(s.ratePct)}٪</td>
+                    {admin && <><td className="num">{fmt(s.ratePct)}٪</td>
                     <td className="num">{fmt(s.totalAfterInterest)}</td>
-                    <td className="num gold-t"><b>{fmt(s.monthly)}</b></td>
+                    <td className="num gold-t"><b>{fmt(s.monthly)}</b></td></>}
                     <td>{s.supplierName || '—'}</td>
                     <td>{fmtDate(s.receivedAt || products.find((p) => p._id === s.product)?.receivedAt)}</td>
                     <td>{fmtDate(s.soldAt)}</td>
-                    <td className="actions"><button className="link danger" onClick={() => del(s)}>حذف</button></td>
+                    {admin && <td className="actions"><button className="link danger" onClick={() => del(s)}>حذف</button></td>}
                   </motion.tr>
                 ))}
               </AnimatePresence>

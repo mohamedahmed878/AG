@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { api, getToken, setToken } from './api.js';
-import { CountUp, Toast, fmt, fmtDate } from './ui.jsx';
+import { AdminContext, useAdmin, CountUp, Toast, fmt, fmtDate } from './ui.jsx';
 import Products from './Products.jsx';
 import Sales from './Sales.jsx';
 import Suppliers from './Suppliers.jsx';
@@ -21,7 +21,7 @@ const TABS = [
   { id: 'ledger', label: 'السجل', d: 'M5 4h14v16H5zM9 4v16M12 9h4M12 13h4' },
 ];
 
-function Login({ onDone }) {
+function Login({ onDone, onGuest }) {
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -41,17 +41,19 @@ function Login({ onDone }) {
   return (
     <div className="login-wrap">
       <motion.form className="login" onSubmit={submit} initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }}>
-        <h1>AG Group</h1>
-        <p>اكتب كلمة السر للدخول</p>
+        <h1>المؤسسة الدولية للتوريدات</h1>
+        <p>دخول الأدمن بكلمة السر</p>
         <input type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} placeholder="كلمة السر" />
         {err && <div className="form-err">{err}</div>}
-        <button className="btn primary" disabled={busy || !pw}>{busy ? 'جارٍ الدخول…' : 'دخول'}</button>
+        <button className="btn primary" disabled={busy || !pw}>{busy ? 'جارٍ الدخول…' : 'دخول الأدمن'}</button>
+        <button type="button" className="btn" onClick={onGuest}>متابعة كمستخدم عادي</button>
       </motion.form>
     </div>
   );
 }
 
 function Home({ products, sales, go, reload, toast }) {
+  const admin = useAdmin();
   const s = useMemo(() => {
     const stock = products.reduce((a, p) => a + (p.quantity - p.sold) * p.unitPrice, 0);
     const total = sales.reduce((a, x) => a + x.totalAfterInterest, 0);
@@ -62,11 +64,12 @@ function Home({ products, sales, go, reload, toast }) {
   const recent = sales.slice(0, 5);
   return (
     <div>
-      <Monthly sales={sales} reload={reload} toast={toast} />
+      {admin && <Monthly sales={sales} reload={reload} toast={toast} />}
       <div className="stats">
         <div className="stat"><span>قيمة المخزون المتبقي</span><b><CountUp value={s.stock} /></b></div>
-        <div className="stat"><span>إجمالي المبيعات بعد الفائدة</span><b><CountUp value={s.total} /></b></div>
-        <div className="stat gold"><span>الربح المتوقع</span><b><CountUp value={s.profit} /></b></div>
+        {admin && <div className="stat"><span>إجمالي المبيعات بعد الفائدة</span><b><CountUp value={s.total} /></b></div>}
+        {admin && <div className="stat gold"><span>الربح المتوقع</span><b><CountUp value={s.profit} /></b></div>}
+        {!admin && <div className="stat"><span>القطع المتاحة في المخزون</span><b><CountUp value={products.reduce((a, p) => a + p.quantity - p.sold, 0)} /></b></div>}
         <div className="stat"><span>عدد الاستمارات</span><b><CountUp value={s.forms} /></b></div>
       </div>
       <div className="two">
@@ -76,7 +79,7 @@ function Home({ products, sales, go, reload, toast }) {
           {recent.map((x) => (
             <div className="row-line" key={x._id}>
               <div><b>{x.customerName}</b><small>{x.productName} × {fmt(x.qty)} — {fmtDate(x.soldAt)}</small></div>
-              <div className="num gold-t">{fmt(x.monthly)} <small>/ شهر</small></div>
+              {admin && <div className="num gold-t">{fmt(x.monthly)} <small>/ شهر</small></div>}
             </div>
           ))}
         </section>
@@ -93,13 +96,13 @@ function Home({ products, sales, go, reload, toast }) {
 }
 
 export default function App() {
-  const [auth, setAuth] = useState('checking'); // checking | login | ok
+  const [view, setView] = useState('checking'); // checking | login | app
+  const [admin, setAdmin] = useState(false);
   const [tab, setTab] = useState('home');
   const [products, setProducts] = useState([]);
   const [sales, setSales] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
   const [toast, setToastState] = useState(null);
-  const [protectedApp, setProtected] = useState(false);
 
   const toast$ = useCallback((msg, error = false) => {
     const id = Date.now();
@@ -114,40 +117,43 @@ export default function App() {
     setSuppliers(v);
   }, []);
 
-  const boot = useCallback(async () => {
+  // بيحدد الصلاحية من السيرفر وبعدين يحمّل البيانات
+  const enter = useCallback(async () => {
+    setView('checking');
+    setSales([]);
     try {
-      const cfg = await api('/config');
-      setProtected(cfg.protected);
-      if (cfg.protected && !getToken()) return setAuth('login');
+      const me = await api('/me');
+      setAdmin(me.admin);
       await reload();
-      setAuth('ok');
     } catch (e) {
-      if (getToken() === '' && protectedApp) return setAuth('login');
-      toast$(e.message, true);
-      setAuth('ok');
+      setAdmin(false);
+      if (!getToken()) toast$(e.message, true);
+      else return;
     }
-  }, [reload, toast$, protectedApp]);
+    setView('app');
+  }, [reload, toast$]);
 
-  useEffect(() => { boot(); }, []); // eslint-disable-line
+  useEffect(() => { if (getToken()) enter(); else setView('login'); }, []); // eslint-disable-line
   useEffect(() => {
-    const f = () => setAuth('login');
+    const f = () => { setAdmin(false); setSales([]); setView('login'); };
     window.addEventListener('unauth', f);
     return () => window.removeEventListener('unauth', f);
   }, []);
 
-  if (auth === 'checking') return <div className="splash">جارٍ التحميل…</div>;
-  if (auth === 'login') return <Login onDone={boot} />;
+  if (view === 'checking') return <div className="splash">جارٍ التحميل…</div>;
+  if (view === 'login') return <Login onDone={enter} onGuest={() => { setToken(''); enter(); }} />;
 
   return (
+    <AdminContext.Provider value={admin}>
     <div className="shell">
       <header className="top">
         <motion.div className="brand" initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }}>
-          <span className="logo">AG</span>
-          <div><h1>AG Group</h1><small>المخزون والبيع بالتقسيط</small></div>
+          <span className="logo">م</span>
+          <div><h1>المؤسسة الدولية للتوريدات</h1><small>المخزون والبيع بالتقسيط</small></div>
         </motion.div>
-        {protectedApp && (
-          <button className="link" onClick={() => { setToken(''); setAuth('login'); }}>خروج</button>
-        )}
+        {admin
+          ? <button className="link" onClick={() => { setToken(''); setAdmin(false); setSales([]); setView('login'); }}>خروج (أدمن)</button>
+          : <button className="link" onClick={() => setView('login')}>دخول الأدمن</button>}
       </header>
 
       <main>
@@ -169,8 +175,9 @@ export default function App() {
           </button>
         ))}
       </nav>
-      <Assistant products={products} sales={sales} suppliers={suppliers} />
+      <Assistant admin={admin} products={products} sales={sales} suppliers={suppliers} />
       <Toast toast={toast} />
     </div>
+    </AdminContext.Provider>
   );
 }

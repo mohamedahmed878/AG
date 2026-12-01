@@ -1,5 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, animate } from 'framer-motion';
+
+export const AdminContext = createContext(false);
+export const useAdmin = () => useContext(AdminContext);
 
 const nf = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 });
 export const fmt = (n) => nf.format(Number(n) || 0);

@@ -21,7 +21,8 @@ const lines = (list, max = 10) =>
   list.slice(0, max).join('\n') + (list.length > max ? `\nو ${f(list.length - max)} كمان…` : '');
 const mentions = (q, name) => norm(name) && (' ' + q + ' ').includes(' ' + norm(name) + ' ');
 
-function describeSale(s, today) {
+function describeSale(s, today, admin) {
+  if (!admin) return `استمارة ${s.formNumber || '—'}: ${s.customerName} — ${s.productName} × ${f(s.qty)}\nتاريخ البيع ${day(s.soldAt)}`;
   const all = allInstallments([s]);
   const left = all.filter((x) => !x.paid);
   const late = left.filter((x) => isLate(x, today));
@@ -34,6 +35,11 @@ function describeSale(s, today) {
   ].join('\n');
 }
 
+export const GUEST_HELP = `اسألني مثلاً:
+• اسم الصنف أو المورد
+• المخزون / الأصناف اللي خلصت
+• اسم العميل (أو: استمارة 5)`;
+
 export const HELP = `اسألني مثلاً:
 • مين متأخر؟
 • أقساط الشهر ده
@@ -43,9 +49,14 @@ export const HELP = `اسألني مثلاً:
 • الأرباح / إجمالي المبيعات
 • ازاي أضيف بيع؟`;
 
-export function answer(question, { products, sales, suppliers }, today) {
+export function answer(question, { products, sales, suppliers, admin }, today) {
   const q = norm(question);
   const has = (...words) => words.some((w) => q.includes(norm(w)));
+  if (!admin) {
+    // المستخدم العادي: مفيش أرباح ولا أقساط ولا تعديل
+    if (has('ربح', 'ارباح', 'مكسب', 'اجمالي', 'متاخر', 'مدفعش', 'ما دفعش', 'قسط', 'اقساط', 'شهر', 'تحصيل', 'محصل')) return 'المعلومة دي للأدمن فقط.';
+    if (has('ازاي', 'اضيف', 'اسجل', 'امسح', 'احذف', 'اعدل')) return 'الإضافة والتعديل للأدمن فقط.';
+  }
   const all = allInstallments(sales);
 
   if (has('ازاي', 'اضيف', 'اسجل', 'امسح', 'احذف', 'اعدل')) {
@@ -59,11 +70,11 @@ export function answer(question, { products, sales, suppliers }, today) {
   const num = q.match(/استماره(?: رقم)? (\d+)/);
   if (num) {
     const found = sales.filter((s) => norm(s.formNumber) === num[1]);
-    return found.length ? found.map((s) => describeSale(s, today)).join('\n\n') : `مفيش استمارة برقم ${num[1]}.`;
+    return found.length ? found.map((s) => describeSale(s, today, admin)).join('\n\n') : `مفيش استمارة برقم ${num[1]}.`;
   }
 
   const bySale = sales.filter((s) => mentions(q, s.customerName));
-  if (bySale.length) return bySale.slice(0, 5).map((s) => describeSale(s, today)).join('\n\n');
+  if (bySale.length) return bySale.slice(0, 5).map((s) => describeSale(s, today, admin)).join('\n\n');
 
   const sup = suppliers.find((s) => mentions(q, s.name));
   if (sup) {
@@ -114,5 +125,5 @@ export function answer(question, { products, sales, suppliers }, today) {
     return `عدد الاستمارات ${f(sales.length)}\nإجمالي المبيعات ${f(total)}\nالربح المتوقع ${f(total - cost)}\nلسه ما اتحصلش ${f(sum(all.filter((x) => !x.paid)))}`;
   }
 
-  return 'ما فهمتش السؤال.\n' + HELP;
+  return 'ما فهمتش السؤال.\n' + (admin ? HELP : GUEST_HELP);
 }

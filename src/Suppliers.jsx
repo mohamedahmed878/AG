@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { api } from './api.js';
-import { Modal, Field, Empty, fmt, fmtDate } from './ui.jsx';
+import { Modal, Field, Empty, fmt, fmtDate, useAdmin } from './ui.jsx';
 
 const blank = { name: '', phone: '', address: '', notes: '' };
 
 export default function Suppliers({ suppliers, products, reload, toast }) {
+  const admin = useAdmin();
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState(null); // null = النافذة مقفولة
   const [form, setForm] = useState(blank);
@@ -49,11 +50,11 @@ export default function Suppliers({ suppliers, products, reload, toast }) {
       <div className="bar">
         <h2>الموردين</h2>
         <input className="search" placeholder="ابحث بالاسم أو التليفون" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button className="btn primary" onClick={() => show()}>+ إضافة مورد</button>
+        {admin && <button className="btn primary" onClick={() => show()}>+ إضافة مورد</button>}
       </div>
 
       {suppliers.length === 0 ? (
-        <Empty text="لم يُضف أي مورد بعد." action="إضافة أول مورد" onAction={() => show()} />
+        <Empty text="لم يُضف أي مورد بعد." action={admin ? 'إضافة أول مورد' : undefined} onAction={() => show()} />
       ) : (
         <div className="cards">
           {list.map((s) => {
@@ -63,10 +64,12 @@ export default function Suppliers({ suppliers, products, reload, toast }) {
               <article className="panel" key={s._id}>
                 <div className="panel-head">
                   <h3>{s.name}</h3>
-                  <div>
-                    <button className="link" onClick={() => show(s)}>تعديل</button>
-                    <button className="link danger" onClick={() => del(s)}>حذف</button>
-                  </div>
+                  {admin && (
+                    <div>
+                      <button className="link" onClick={() => show(s)}>تعديل</button>
+                      <button className="link danger" onClick={() => del(s)}>حذف</button>
+                    </div>
+                  )}
                 </div>
                 {s.phone && <p><a href={`tel:${s.phone}`} dir="ltr">{s.phone}</a></p>}
                 {s.address && <p className="muted">{s.address}</p>}
