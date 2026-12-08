@@ -1,8 +1,24 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, animate } from 'framer-motion';
 
-export const AdminContext = createContext(false);
-export const useAdmin = () => useContext(AdminContext);
+export const AdminContext = createContext({ admin: false, perms: [] });
+export const useAdmin = () => useContext(AdminContext).admin;
+export const useCan = () => {
+  const { admin, perms } = useContext(AdminContext);
+  return (p) => admin || perms.includes(p);
+};
+
+// الصلاحيات اللي الأدمن يقدر يديها للمستخدم
+export const PERMS = [
+  { id: 'products_edit', label: 'إضافة وتعديل وحذف الأصناف' },
+  { id: 'costs', label: 'رؤية سعر التكلفة والإجماليات والأرباح' },
+  { id: 'sales_view', label: 'عرض المبيعات والأقساط' },
+  { id: 'sales_create', label: 'تسجيل بيع جديد' },
+  { id: 'payments', label: 'تسجيل دفع الأقساط' },
+  { id: 'sales_delete', label: 'حذف الاستمارات' },
+  { id: 'suppliers', label: 'الموردين (عرض وإدارة)' },
+  { id: 'requests', label: 'إضافة وإدارة الأجهزة المطلوبة' },
+];
 
 const nf = new Intl.NumberFormat('ar-EG', { maximumFractionDigits: 2 });
 export const fmt = (n) => nf.format(Number(n) || 0);

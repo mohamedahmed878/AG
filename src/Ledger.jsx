@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Empty, fmt, fmtDate, useAdmin } from './ui.jsx';
+import { Empty, fmt, fmtDate, useCan } from './ui.jsx';
 
 // سجل الحركة: كل استلام وكل بيع مرتبين بالتاريخ
 export default function Ledger({ products, sales, suppliers }) {
-  const admin = useAdmin();
+  const admin = useCan()('costs');
   const [q, setQ] = useState('');
   const rows = [
     ...products.map((p) => ({

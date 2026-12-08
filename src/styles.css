@@ -135,3 +135,20 @@ a { color: var(--brass); }
 .chat-form { display: flex; gap: 8px; padding: 10px 12px; }
 .chat-form input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .shell { padding-bottom: 170px; }
+
+.sub { display: block; }
+.sections { margin-bottom: 14px; }
+.sec-row td { background: var(--brass-d); border-top: 2px solid var(--line); }
+.sec-row:hover { background: none; }
+.checks { display: grid; gap: 8px; }
+.checks label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.checks input { width: auto; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.tag { background: var(--surface2); border-radius: 999px; padding: 2px 10px; font-size: .78rem; }
+.cards .panel .actions { text-align: start; }
+
+.fee { color: var(--danger); font-weight: 600; }
+.stmt h4 { margin: 14px 0 4px; font-size: 1rem; }
+.stmt .row-line:first-of-type { border-top: 0; }
+.msg-box { background: var(--brass-d); border-radius: 12px; padding: 12px 14px; white-space: pre-line; }
+.tabs { width: min(680px, calc(100% - 20px)); }

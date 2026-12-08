@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from './api.js';
 import { fmt, fmtDate, today } from './ui.jsx';
-import { allInstallments, monthKey, sum, isLate } from './installments.js';
+import { allInstallments, monthKey, sum, isLate, lateFee, lateDays } from './installments.js';
 
 const shift = (key, by) => {
   const [y, m] = key.split('-').map(Number);
@@ -33,12 +33,15 @@ export default function Monthly({ sales, reload, toast }) {
   const row = (x) => {
     const id = x.sale._id + x.n;
     const late = isLate(x, today());
+    const fee = lateFee(x, today());
     return (
       <div className="row-line" key={id}>
         <div>
           <b>{x.sale.customerName}</b>
           <small>استمارة {x.sale.formNumber || '—'} — {x.sale.productName}</small>
           <small>قسط {fmt(x.n)} من {fmt(x.sale.months)} — {fmtDate(x.due)}</small>
+          {(x.sale.phones || []).length > 0 && <small>{x.sale.phones.join(' - ')}</small>}
+          {fee > 0 && <small className="fee">غرامة تأخير {fmt(lateDays(x, today()))} يوم: {fmt(fee)}</small>}
         </div>
         <div className="pay">
           <b className="num">{fmt(x.amount)}</b>

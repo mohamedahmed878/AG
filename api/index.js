@@ -34,6 +34,12 @@ const Supplier = mongoose.models.Supplier || mongoose.model('Supplier', new mong
 
 const Product = mongoose.models.Product || mongoose.model('Product', new mongoose.Schema({
   name: { type: String, required: true, trim: true },       // صنف البضاعة
+  barcode: { type: String, default: '', trim: true },       // كود / باركود القطعة
+  category: { type: String, default: '', trim: true },      // القسم (غسالات، ثلاجات...)
+  brand: { type: String, default: '', trim: true },         // الماركة
+  size: { type: String, default: '', trim: true },          // الحجم / الشكل / الموديل
+  salePrice: { type: Number, default: 0, min: 0 },          // سعر البيع للمستخدم العادي
+  maxDiscountPct: { type: Number, default: 0, min: 0, max: 100 }, // أقصى خصم مسموح للمستخدم العادي ٪
   quantity: { type: Number, required: true, min: 0 },       // العدد
   receiver: { type: String, default: '', trim: true },      // المستلم
   unitPrice: { type: Number, required: true, min: 0 },     // سعر القطعة
@@ -56,9 +62,39 @@ const Sale = mongoose.models.Sale || mongoose.model('Sale', new mongoose.Schema(
   soldAt: { type: Date, default: Date.now }, // تاريخ بيع الصنف
   formNumber: String,           // رقم الاستمارة
   customerName: String,         // اسم العميل
+  address: { type: String, default: '' },        // العنوان
+  phones: { type: [String], default: [] },       // أرقام الموبايل (رقمين على الأقل)
+  employer: { type: String, default: '' },       // جهة العمل التابع لها
+  firstDueAt: { type: Date, default: null },     // موعد أول قسط (لو فاضي: بعد شهر من البيع)
+  payMethod: { type: String, enum: ['cash', 'transfer'], default: 'cash' }, // طريقة الدفع: نقداً / تحويل
+  lateFeePerDay: { type: Number, default: 0, min: 0 }, // غرامة التأخير عن كل يوم (بعد 48 ساعة من موعد القسط)
   receivedAt: Date,             // تاريخ استلام البضاعة (وقت البيع)
   supplierName: String,         // اسم المورد (وقت البيع)
   payments: { type: [{ _id: false, n: Number, paidAt: Date }], default: [] }, // الأقساط المدفوعة
+}, { timestamps: true }));
+
+// الأجهزة المطلوبة (طلبات توفير أجهزة)
+const Request = mongoose.models.Request || mongoose.model('Request', new mongoose.Schema({
+  name: { type: String, required: true, trim: true },       // الجهاز المطلوب
+  qty: { type: Number, default: 1, min: 1 },
+  note: { type: String, default: '', trim: true },
+  requestedBy: { type: String, default: '' },
+  status: { type: String, enum: ['requested', 'price_asked', 'purchased', 'shipped', 'not_found', 'done'], default: 'requested' }, // متابعة الطلب
+  quotedPrice: { type: Number, default: 0, min: 0 },        // سعر المنتج اللي اتسأل عنه
+  alternative: { type: String, default: '', trim: true },   // البديل لو الجهاز ما اتلقاش
+  done: { type: Boolean, default: false },                  // تم توفيره (status = done)
+  doneAt: { type: Date, default: null },
+}, { timestamps: true }));
+
+// مستخدمو النظام (غير الأدمن): كود دخول + باسورد + مهام + صلاحيات
+const User = mongoose.models.User || mongoose.model('User', new mongoose.Schema({
+  name: { type: String, required: true, trim: true },
+  code: { type: String, required: true, unique: true, trim: true, lowercase: true }, // كود الدخول
+  salt: { type: String, required: true },
+  passHash: { type: String, required: true },
+  task: { type: String, default: '', trim: true },           // المهام المكلف بها
+  permissions: { type: [String], default: [] },
+  active: { type: Boolean, default: true },
 }, { timestamps: true }));
 
 /* ---------- أدوات ---------- */
@@ -75,51 +111,135 @@ function calc(unit, qty, diff, rate, months) {
 
 /* ---------- الصلاحيات ----------
    الأدمن (بكلمة السر APP_PASSWORD): كل الصلاحيات.
-   المستخدم العادي (من غير كلمة سر): يشوف المخزون بالكميات بس، من غير أي فلوس أو أقساط أو بيانات أشخاص. */
+   مستخدم بكود وباسورد: الصلاحيات اللي الأدمن حددها له.
+   زائر (من غير دخول): يشوف المخزون بالكميات وسعر البيع فقط. */
+const PERMS = ['products_edit', 'costs', 'sales_view', 'sales_create', 'payments', 'sales_delete', 'suppliers', 'requests'];
 const WEEK = 7 * 24 * 60 * 60 * 1000;
-const sign = (exp) => crypto
-  .createHmac('sha256', `${process.env.JWT_SECRET || ''}:${process.env.APP_PASSWORD}`)
-  .update(`admin:${exp}`).digest('hex');
+const sign = (sub, exp) => crypto
+  .createHmac('sha256', `${process.env.JWT_SECRET || ''}:${process.env.APP_PASSWORD || ''}`)
+  .update(`${sub}:${exp}`).digest('hex');
 const safeEqual = (a, b) => {
   const x = Buffer.from(String(a)), y = Buffer.from(String(b));
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
-const makeToken = () => { const exp = Date.now() + WEEK; return `${exp}.${sign(exp)}`; };
-const validToken = (t) => {
-  if (!process.env.APP_PASSWORD) return false;
-  const [exp, sig] = String(t).split('.');
-  return Number(exp) > Date.now() && safeEqual(sig, sign(exp));
+const makeToken = (sub) => {
+  if (!process.env.JWT_SECRET && !process.env.APP_PASSWORD) throw httpErr(503, 'JWT_SECRET غير مضبوط');
+  const exp = Date.now() + WEEK;
+  return `${exp}.${sub}.${sign(sub, exp)}`;
 };
-// الحقول الوحيدة اللي المستخدم العادي يشوفها
-const GUEST_PRODUCT_FIELDS = 'name quantity sold receivedAt';
+const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 64).toString('hex');
+// الحقول اللي بيشوفها اللي معوش صلاحية التكلفة (زائر أو مستخدم)
+const GUEST_PRODUCT_FIELDS = 'name quantity sold receivedAt barcode category brand size salePrice maxDiscountPct';
+const can = (req, p) => req.admin || req.perms.has(p);
+const need = (p) => (req, res, next) => (can(req, p) ? next() : res.status(403).json({ error: 'ليس لديك صلاحية لهذا الإجراء' }));
 const adminOnly = (req, res, next) => (req.admin ? next() : res.status(403).json({ error: 'الصلاحية للأدمن فقط' }));
 
 const r = express.Router();
 
 r.post('/login', h(async (req, res) => {
-  if (!process.env.APP_PASSWORD) throw httpErr(503, 'كلمة سر الأدمن (APP_PASSWORD) غير مضبوطة');
-  if (!safeEqual(req.body?.password || '', process.env.APP_PASSWORD)) throw httpErr(401, 'كلمة السر غير صحيحة');
-  res.json({ token: makeToken() });
+  const code = String(req.body?.code || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  if (!code) {
+    // دخول الأدمن
+    if (!process.env.APP_PASSWORD) throw httpErr(503, 'كلمة سر الأدمن (APP_PASSWORD) غير مضبوطة');
+    if (!safeEqual(password, process.env.APP_PASSWORD)) throw httpErr(401, 'كلمة السر غير صحيحة');
+    return res.json({ token: makeToken('admin') });
+  }
+  // دخول مستخدم بكود وباسورد
+  await connect();
+  const u = await User.findOne({ code });
+  if (!u || !u.active || !safeEqual(hashPw(password, u.salt), u.passHash)) throw httpErr(401, 'الكود أو كلمة السر غير صحيحة');
+  res.json({ token: makeToken(String(u._id)) });
 }));
 
-r.use((req, res, next) => {
-  const t = (req.headers.authorization || '').replace('Bearer', '').trim();
-  req.admin = !!t && validToken(t);
-  if (t && !req.admin) return res.status(401).json({ error: 'انتهت الجلسة، سجّل الدخول من جديد' });
-  // أي إضافة أو تعديل أو حذف للأدمن فقط
-  if (req.method !== 'GET' && !req.admin) return res.status(403).json({ error: 'الصلاحية للأدمن فقط' });
-  next();
+r.use(async (req, res, next) => {
+  try {
+    req.admin = false;
+    req.perms = new Set();
+    req.user = null;
+    const t = (req.headers.authorization || '').replace('Bearer', '').trim();
+    if (!t) return next();
+    const [exp, sub, sig] = t.split('.');
+    if (!(Number(exp) > Date.now()) || !sub || !safeEqual(sig || '', sign(sub, exp))) {
+      return res.status(401).json({ error: 'انتهت الجلسة، سجّل الدخول من جديد' });
+    }
+    if (sub === 'admin') {
+      if (!process.env.APP_PASSWORD) return res.status(401).json({ error: 'انتهت الجلسة، سجّل الدخول من جديد' });
+      req.admin = true;
+      return next();
+    }
+    await connect();
+    const u = mongoose.isValidObjectId(sub) ? await User.findById(sub).lean() : null;
+    if (!u || !u.active) return res.status(401).json({ error: 'الحساب غير مفعّل، سجّل الدخول من جديد' });
+    req.user = u;
+    req.perms = new Set((u.permissions || []).filter((p) => PERMS.includes(p)));
+    next();
+  } catch (e) {
+    res.status(500).json({ error: 'تعذر الاتصال بقاعدة البيانات: ' + e.message });
+  }
 });
 
-r.get('/me', (req, res) => res.json({ admin: req.admin }));
-
-// الموردين والمبيعات والأقساط للأدمن فقط
-r.use(['/suppliers', '/sales'], adminOnly);
+r.get('/me', (req, res) => res.json({
+  admin: req.admin,
+  perms: [...req.perms],
+  name: req.admin ? 'الأدمن' : (req.user?.name || ''),
+  task: req.user?.task || '',
+}));
 
 r.use(async (req, res, next) => {
   try { await connect(); next(); }
   catch (e) { res.status(500).json({ error: 'تعذر الاتصال بقاعدة البيانات: ' + e.message }); }
 });
+
+/* ---------- المستخدمين (للأدمن فقط) ---------- */
+r.use('/users', adminOnly);
+
+async function readUser(b = {}, id = null) {
+  const t = (v) => String(v || '').trim();
+  const name = t(b.name), code = t(b.code).toLowerCase();
+  if (!name) throw httpErr(400, 'اسم المستخدم مطلوب');
+  if (!/^[a-z0-9_.\u0600-\u06FF-]{3,30}$/.test(code)) throw httpErr(400, 'الكود من 3 إلى 30 حرف أو رقم بدون مسافات');
+  if (await User.exists({ code, ...(id ? { _id: { $ne: id } } : {}) })) throw httpErr(400, 'هذا الكود مستخدم بالفعل');
+  const data = {
+    name, code, task: t(b.task), active: b.active !== false,
+    permissions: [...new Set((Array.isArray(b.permissions) ? b.permissions : []).filter((p) => PERMS.includes(p)))],
+  };
+  const pw = String(b.password || '');
+  if (pw || !id) {
+    if (pw.length < 4) throw httpErr(400, 'كلمة السر 4 أحرف على الأقل');
+    data.salt = crypto.randomBytes(16).toString('hex');
+    data.passHash = hashPw(pw, data.salt);
+  }
+  return data;
+}
+const publicUser = (u) => { const o = u.toObject ? u.toObject() : u; delete o.salt; delete o.passHash; return o; };
+
+r.get('/users', h(async (req, res) => {
+  res.json(await User.find().select('-salt -passHash').sort({ name: 1 }).lean());
+}));
+
+r.post('/users', h(async (req, res) => {
+  res.status(201).json(publicUser(await User.create(await readUser(req.body))));
+}));
+
+r.put('/users/:id', h(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw httpErr(400, 'المستخدم غير صحيح');
+  const u = await User.findByIdAndUpdate(req.params.id, await readUser(req.body, req.params.id), { new: true });
+  if (!u) throw httpErr(404, 'المستخدم غير موجود');
+  res.json(publicUser(u));
+}));
+
+r.delete('/users/:id', h(async (req, res) => {
+  await User.deleteOne({ _id: req.params.id });
+  res.json({ ok: true });
+}));
+
+// الموردين والمبيعات حسب الصلاحية
+r.use('/suppliers', need('suppliers'));
+r.get('/sales', need('sales_view'));
+r.post('/sales', need('sales_create'));
+r.put('/sales/:id/payments/:n', need('payments'));
+r.delete('/sales/:id', need('sales_delete'));
 
 /* ---------- الموردين ---------- */
 function readSupplier(b = {}) {
@@ -151,30 +271,49 @@ r.delete('/suppliers/:id', h(async (req, res) => {
 /* ---------- الأصناف ---------- */
 r.get('/products', h(async (req, res) => {
   const query = Product.find().sort({ createdAt: -1 });
-  if (!req.admin) query.select(GUEST_PRODUCT_FIELDS);
+  if (!can(req, 'costs')) query.select(GUEST_PRODUCT_FIELDS);
   res.json(await query.lean());
 }));
 
+const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const cleanCode = (v) => String(v || '').replace(/[٠-٩]/g, (c) => AR_DIGITS.indexOf(c)).replace(/\s+/g, '').trim();
+
 function readProduct(b) {
   const quantity = Number(b.quantity), unitPrice = Number(b.unitPrice);
+  const salePrice = Number(b.salePrice) || 0, maxDiscountPct = Number(b.maxDiscountPct) || 0;
+  if (salePrice < 0) throw httpErr(400, 'سعر البيع غير صحيح');
+  if (maxDiscountPct < 0 || maxDiscountPct > 100) throw httpErr(400, 'نسبة الخصم لازم تكون بين 0 و 100');
   if (!String(b.name || '').trim()) throw httpErr(400, 'اسم الصنف مطلوب');
   if (!Number.isInteger(quantity) || quantity < 0) throw httpErr(400, 'العدد غير صحيح');
   if (!(unitPrice >= 0)) throw httpErr(400, 'سعر القطعة غير صحيح');
   if (b.supplier && !mongoose.isValidObjectId(b.supplier)) throw httpErr(400, 'المورد غير صحيح');
   return {
-    name: String(b.name).trim(), quantity, unitPrice,
+    name: String(b.name).trim(), quantity, unitPrice, salePrice, maxDiscountPct,
+    barcode: cleanCode(b.barcode),
+    category: String(b.category || '').trim(),
+    brand: String(b.brand || '').trim(),
+    size: String(b.size || '').trim(),
     supplier: b.supplier || null,
     receiver: String(b.receiver || '').trim(),
     receivedAt: b.receivedAt ? new Date(b.receivedAt) : new Date(),
   };
 }
 
-r.post('/products', h(async (req, res) => {
-  res.status(201).json(await Product.create(readProduct(req.body)));
+async function checkBarcode(code, selfId) {
+  if (code && await Product.exists({ barcode: code, ...(selfId ? { _id: { $ne: selfId } } : {}) })) {
+    throw httpErr(400, 'هذا الباركود مسجّل لصنف آخر');
+  }
+}
+
+r.post('/products', need('products_edit'), h(async (req, res) => {
+  const data = readProduct(req.body);
+  await checkBarcode(data.barcode);
+  res.status(201).json(await Product.create(data));
 }));
 
-r.put('/products/:id', h(async (req, res) => {
+r.put('/products/:id', need('products_edit'), h(async (req, res) => {
   const data = readProduct(req.body);
+  await checkBarcode(data.barcode, req.params.id);
   const p = await Product.findById(req.params.id);
   if (!p) throw httpErr(404, 'الصنف غير موجود');
   if (data.quantity < p.sold) throw httpErr(400, `العدد لا يمكن أن يقل عن المباع (${p.sold})`);
@@ -182,7 +321,7 @@ r.put('/products/:id', h(async (req, res) => {
   res.json(await p.save());
 }));
 
-r.delete('/products/:id', h(async (req, res) => {
+r.delete('/products/:id', need('products_edit'), h(async (req, res) => {
   if (await Sale.exists({ product: req.params.id })) throw httpErr(400, 'لا يمكن حذف صنف عليه مبيعات. احذف المبيعات أولاً');
   await Product.deleteOne({ _id: req.params.id });
   res.json({ ok: true });
@@ -195,8 +334,26 @@ r.get('/sales', h(async (req, res) => {
 
 r.post('/sales', h(async (req, res) => {
   const b = req.body || {};
-  const q = Number(b.qty), diff = Number(b.priceDiff) || 0, rate = Number(b.ratePct) || 0, months = Number(b.months);
+  const q = Number(b.qty), rate = Number(b.ratePct) || 0, months = Number(b.months);
+  let diff = Number(b.priceDiff) || 0;
   if (!mongoose.isValidObjectId(b.productId)) throw httpErr(400, 'اختر الصنف');
+  if (rate < 0) throw httpErr(400, 'نسبة الفائدة غير صحيحة');
+  const phones = (Array.isArray(b.phones) ? b.phones : []).map((x) => cleanCode(x)).filter(Boolean);
+  if (phones.length < 2) throw httpErr(400, 'لازم رقمين موبايل على الأقل للعميل');
+  const lateFeePerDay = Number(b.lateFeePerDay) || 0;
+  if (lateFeePerDay < 0) throw httpErr(400, 'غرامة التأخير غير صحيحة');
+  const firstDueAt = b.firstDueAt ? new Date(b.firstDueAt) : null;
+  if (firstDueAt && Number.isNaN(firstDueAt.getTime())) throw httpErr(400, 'موعد القسط غير صحيح');
+  const payMethod = b.payMethod === 'transfer' ? 'transfer' : 'cash';
+  if (!req.admin) {
+    // المستخدم يبيع بسعر البيع المحدد للصنف، ويقدر يخصم لحد أقصى نسبة مسموحة بس
+    const pre = await Product.findById(b.productId).lean();
+    if (!pre) throw httpErr(404, 'الصنف غير موجود');
+    if (!(pre.salePrice > 0)) throw httpErr(400, 'لم يتم تحديد سعر بيع لهذا الصنف');
+    const dp = Number(b.discountPct) || 0;
+    if (dp < 0 || dp > (pre.maxDiscountPct || 0)) throw httpErr(400, `أقصى خصم مسموح ${pre.maxDiscountPct || 0}٪`);
+    diff = r2(pre.salePrice * (1 - dp / 100) - pre.unitPrice);
+  }
   if (!Number.isInteger(q) || q < 1) throw httpErr(400, 'العدد غير صحيح');
   if (!(months >= 1)) throw httpErr(400, 'مدة التقسيط غير صحيحة');
   if (!String(b.customerName || '').trim()) throw httpErr(400, 'اسم العميل مطلوب');
@@ -219,6 +376,8 @@ r.post('/sales', h(async (req, res) => {
       soldAt: b.soldAt ? new Date(b.soldAt) : new Date(),
       formNumber: String(b.formNumber || '').trim(),
       customerName: String(b.customerName).trim(),
+      address: String(b.address || '').trim(), employer: String(b.employer || '').trim(),
+      phones, firstDueAt, payMethod, lateFeePerDay,
     });
     res.status(201).json(sale);
   } catch (e) {
@@ -246,6 +405,47 @@ r.put('/sales/:id/payments/:n', h(async (req, res) => {
 r.delete('/sales/:id', h(async (req, res) => {
   const sale = await Sale.findByIdAndDelete(req.params.id);
   if (sale?.product) await Product.updateOne({ _id: sale.product }, { $inc: { sold: -sale.qty } });
+  res.json({ ok: true });
+}));
+
+/* ---------- الأجهزة المطلوبة ---------- */
+// العرض لأي مستخدم مسجّل دخول، والإضافة والتعديل بصلاحية requests
+const loggedIn = (req, res, next) => (req.admin || req.user ? next() : res.status(403).json({ error: 'سجّل الدخول أولاً' }));
+
+r.get('/requests', loggedIn, h(async (req, res) => {
+  res.json(await Request.find().sort({ done: 1, createdAt: -1 }).lean());
+}));
+
+r.post('/requests', need('requests'), h(async (req, res) => {
+  const b = req.body || {};
+  const qty = Number(b.qty) || 1;
+  if (!String(b.name || '').trim()) throw httpErr(400, 'اسم الجهاز مطلوب');
+  if (!Number.isInteger(qty) || qty < 1) throw httpErr(400, 'العدد غير صحيح');
+  res.status(201).json(await Request.create({
+    name: String(b.name).trim(), qty, note: String(b.note || '').trim(),
+    requestedBy: req.admin ? 'الأدمن' : (req.user?.name || ''),
+  }));
+}));
+
+const REQ_STATUS = ['requested', 'price_asked', 'purchased', 'shipped', 'not_found', 'done'];
+r.put('/requests/:id', need('requests'), h(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw httpErr(400, 'الطلب غير صحيح');
+  const b = req.body || {};
+  // توافق مع الطلبات القديمة: done بس
+  const status = REQ_STATUS.includes(b.status) ? b.status : (b.done ? 'done' : 'requested');
+  const quotedPrice = Number(b.quotedPrice) || 0;
+  if (quotedPrice < 0) throw httpErr(400, 'السعر غير صحيح');
+  const done = status === 'done';
+  const x = await Request.findByIdAndUpdate(req.params.id, {
+    status, quotedPrice, done, doneAt: done ? new Date() : null,
+    alternative: status === 'not_found' ? String(b.alternative || '').trim() : '',
+  }, { new: true });
+  if (!x) throw httpErr(404, 'الطلب غير موجود');
+  res.json(x);
+}));
+
+r.delete('/requests/:id', need('requests'), h(async (req, res) => {
+  await Request.deleteOne({ _id: req.params.id });
   res.json({ ok: true });
 }));
 

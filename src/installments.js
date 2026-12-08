@@ -14,7 +14,9 @@ export function schedule(sale) {
   return Array.from({ length: sale.months }, (_, i) => {
     const n = i + 1;
     const amount = n === sale.months ? r2(sale.totalAfterInterest - sale.monthly * (sale.months - 1)) : sale.monthly;
-    return { sale, n, amount, due: dueDate(sale.soldAt, n), paid: paid.has(n) };
+    // لو في موعد أول قسط محدد بيبدأ منه، غير كده بعد شهر من البيع
+    const due = sale.firstDueAt ? dueDate(sale.firstDueAt, n - 1) : dueDate(sale.soldAt, n);
+    return { sale, n, amount, due, paid: paid.has(n) };
   });
 }
 
@@ -22,3 +24,8 @@ export const monthKey = (d) => new Date(d).toISOString().slice(0, 7);
 export const allInstallments = (sales) => sales.flatMap(schedule);
 export const sum = (list) => r2(list.reduce((a, x) => a + x.amount, 0));
 export const isLate = (x, today) => !x.paid && x.due.toISOString().slice(0, 10) < today;
+
+// غرامة التأخير: عن كل يوم تأخير بعد مرور 48 ساعة من موعد القسط (للأقساط اللي لسه ما اتدفعتش)
+const DAY = 86400000;
+export const lateDays = (x, today) => (x.paid ? 0 : Math.max(0, Math.floor((Date.parse(today) - x.due.getTime()) / DAY) - 2));
+export const lateFee = (x, today) => r2(lateDays(x, today) * (Number(x.sale.lateFeePerDay) || 0));

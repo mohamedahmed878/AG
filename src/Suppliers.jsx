@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { api } from './api.js';
-import { Modal, Field, Empty, fmt, fmtDate, useAdmin } from './ui.jsx';
+import { Modal, Field, Empty, fmt, fmtDate, useCan } from './ui.jsx';
 
 const blank = { name: '', phone: '', address: '', notes: '' };
 
 export default function Suppliers({ suppliers, products, reload, toast }) {
-  const admin = useAdmin();
+  const admin = useCan()('suppliers');
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState(null); // null = النافذة مقفولة
   const [form, setForm] = useState(blank);
