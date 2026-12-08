@@ -317,6 +317,22 @@ function readProduct(b) {
   };
 }
 
+/* ---------- توليد باركود تلقائي ----------
+   EAN-13 صالح للطباعة والمسح: بادئة 200 (مخصصة للاستخدام الداخلي) + 9 أرقام تسلسلية + رقم تحقق. */
+function ean13(body12) {
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(body12[i]) * (i % 2 ? 3 : 1);
+  return body12 + String((10 - (sum % 10)) % 10);
+}
+async function generateBarcode() {
+  for (let tries = 0; tries < 20; tries++) {
+    const c = await Counter.findOneAndUpdate({ _id: 'productBarcode' }, { $inc: { seq: 1 } }, { new: true, upsert: true });
+    const code = ean13('200' + String(c.seq).padStart(9, '0'));
+    if (!(await Product.exists({ barcode: code }))) return code; // لو الرقم محجوز (مكتوب يدوي قبل كده) نجرب اللي بعده
+  }
+  throw httpErr(500, 'تعذر توليد باركود، حاول مرة أخرى');
+}
+
 async function checkBarcode(code, selfId) {
   if (code && await Product.exists({ barcode: code, ...(selfId ? { _id: { $ne: selfId } } : {}) })) {
     throw httpErr(400, 'هذا الباركود مسجّل لصنف آخر');
@@ -325,15 +341,24 @@ async function checkBarcode(code, selfId) {
 
 r.post('/products', need('products_edit'), h(async (req, res) => {
   const data = readProduct(req.body);
-  await checkBarcode(data.barcode);
+  if (data.barcode) await checkBarcode(data.barcode);
+  else data.barcode = await generateBarcode(); // مفيش باركود مكتوب: يتولد تلقائياً
   res.status(201).json(await Product.create(data));
+}));
+
+// توليد باركود للأصناف القديمة اللي معهاش باركود
+r.post('/products/barcodes/backfill', need('products_edit'), h(async (req, res) => {
+  const missing = await Product.find({ $or: [{ barcode: '' }, { barcode: null }, { barcode: { $exists: false } }] }).sort({ createdAt: 1 }).select('_id');
+  for (const p of missing) await Product.updateOne({ _id: p._id }, { $set: { barcode: await generateBarcode() } });
+  res.json({ updated: missing.length });
 }));
 
 r.put('/products/:id', need('products_edit'), h(async (req, res) => {
   const data = readProduct(req.body);
-  await checkBarcode(data.barcode, req.params.id);
+  if (data.barcode) await checkBarcode(data.barcode, req.params.id);
   const p = await Product.findById(req.params.id);
   if (!p) throw httpErr(404, 'الصنف غير موجود');
+  if (!data.barcode) data.barcode = p.barcode || await generateBarcode(); // نحافظ على الباركود الحالي أو نولّد واحد
   if (data.quantity < p.sold) throw httpErr(400, `العدد لا يمكن أن يقل عن المباع (${p.sold})`);
   Object.assign(p, data);
   res.json(await p.save());

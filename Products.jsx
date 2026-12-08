@@ -66,10 +66,23 @@ export default function Products({ products, suppliers, reload, toast }) {
     e.preventDefault();
     setBusy(true);
     try {
-      await api(editId ? `/products/${editId}` : '/products', { method: editId ? 'PUT' : 'POST', body: form });
+      const saved = await api(editId ? `/products/${editId}` : '/products', { method: editId ? 'PUT' : 'POST', body: form });
       await reload();
       setOpen(false);
-      toast(editId ? 'تم حفظ التعديل' : 'تمت إضافة الصنف');
+      toast(editId ? 'تم حفظ التعديل' : `تمت إضافة الصنف — الباركود ${saved.barcode}`);
+    } catch (err) {
+      toast(err.message, true);
+    }
+    setBusy(false);
+  };
+
+  const missingCodes = products.filter((p) => !p.barcode).length;
+  const backfill = async () => {
+    setBusy(true);
+    try {
+      const { updated } = await api('/products/barcodes/backfill', { method: 'POST' });
+      await reload();
+      toast(`تم توليد باركود لـ ${fmt(updated)} صنف`);
     } catch (err) {
       toast(err.message, true);
     }
@@ -124,6 +137,7 @@ export default function Products({ products, suppliers, reload, toast }) {
         <h2>المخزون</h2>
         <input className="search" autoFocus placeholder="ابحث بالباركود أو الاسم أو حرف (مثال: غ)" value={q} onChange={(e) => setQ(e.target.value)} />
         {edit && <button className="btn primary" onClick={() => show()}>+ إضافة صنف</button>}
+        {edit && missingCodes > 0 && <button className="btn" disabled={busy} onClick={backfill}>توليد باركود لـ {fmt(missingCodes)} صنف</button>}
       </div>
 
       {products.length > 0 && (
@@ -173,7 +187,7 @@ export default function Products({ products, suppliers, reload, toast }) {
       <Modal open={open} onClose={() => setOpen(false)} title={editId ? 'تعديل الصنف' : 'إضافة صنف'}>
         <form onSubmit={save} className="form">
           <div className="grid2">
-            <Field label="الباركود / كود القطعة" hint="امسح الباركود أو اكتب الرقم"><input value={form.barcode} onChange={set('barcode')} inputMode="numeric" autoComplete="off" /></Field>
+            <Field label="الباركود / كود القطعة" hint="سيبه فاضي وهيتولد باركود تلقائي عند الحفظ، أو امسح باركود الشركة"><input value={form.barcode} onChange={set('barcode')} inputMode="numeric" autoComplete="off" placeholder="تلقائي" /></Field>
             <Field label="القسم">
               <input list="cat-list" value={form.category} onChange={set('category')} placeholder="مثال: غسالات" />
               <datalist id="cat-list">{cats.filter((c) => c.name !== NO_CAT).map((c) => <option key={c.name} value={c.name} />)}</datalist>
